@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>متتبّع المصروفات اليومية</title>
+  <style>
+    *{box-sizing:border-box}
+    body{font-family:Arial,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;padding:16px}
+    .app{max-width:440px;margin:0 auto}
+    h2{text-align:center;margin:4px 0 16px;font-size:22px;color:#1e293b}
+    .summary-card{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;border-radius:16px;padding:18px;text-align:center;margin-bottom:14px}
+    .amount{font-size:28px;font-weight:bold;margin:6px 0}
+    .card{background:#fff;border-radius:14px;padding:14px;margin-bottom:14px;box-shadow:0 2px 8px rgba(15,23,42,.06)}
+    .card-title{margin:0 0 10px;font-size:15px;color:#1e293b}
+    input,select,button{width:100%;padding:11px 12px;margin:5px 0;font-size:15px;border-radius:10px;border:1px solid #cbd5e1;outline:none}
+    .row{display:flex;gap:8px}.row>*{flex:1}
+    button{background:#2563eb;color:#fff;border:none;font-weight:bold;cursor:pointer}
+    .cancel-btn{background:#e2e8f0;color:#334155;display:none}
+    .pdf-btn{background:#0f766e}.export-btn{background:#334155}.import-btn{background:#4f46e5}.clear-all-btn{background:#dc2626}
+    .msg{font-size:13px;margin-top:8px;padding:8px 10px;border-radius:8px;display:none}
+    .msg.ok{display:block;background:#dcfce7;color:#166534}.msg.err{display:block;background:#fee2e2;color:#991b1b}
+    .filter-row{display:flex;gap:8px;align-items:center}.filter-row input{flex:1;margin:0}
+    .filter-row button{width:auto;white-space:nowrap;background:#475569;margin:0}
+    .budget-status{font-size:13px;font-weight:bold;margin:8px 0 6px;padding:8px 10px;border-radius:8px;display:none}
+    .status-ok{background:#dcfce7;color:#166534}.status-warn{background:#fef3c7;color:#92400e}.status-over{background:#fee2e2;color:#991b1b}
+    .breakdown-row{margin-bottom:10px}.breakdown-head{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px}
+    .bar-bg{background:#e2e8f0;height:8px;border-radius:999px;overflow:hidden}.bar-fill{height:100%}
+    .fill-food{background:#d97706}.fill-transport{background:#2563eb}.fill-bills{background:#7c3aed}.fill-other{background:#64748b}
+    .fill-ok{background:#16a34a}.fill-warn{background:#d97706}.fill-over{background:#dc2626}
+    ul{list-style:none;padding:0;margin:0}
+    .expense-item{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .item-title{font-weight:bold;font-size:16px}.item-meta{font-size:13px;color:#64748b;margin-top:4px}
+    .actions{display:flex;flex-direction:column;gap:6px}.actions button{width:auto;padding:6px 12px;font-size:13px;margin:0;border-radius:8px}
+    .edit-btn{background:#f59e0b}.delete-btn{background:#dc2626}.empty{text-align:center;color:#64748b;padding:20px;background:#fff;border-radius:12px}
+    .print-only{display:none}
+    @media print{body{background:#fff;padding:0}.no-print,.actions{display:none!important}.print-only{display:block;text-align:center;margin-bottom:10px}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h2>متتبّع المصروفات اليومية</h2>
+    <div class="print-only" id="printMeta"></div>
+
+    <div class="summary-card">
+      <div id="totalLabel">المجموع الكلي</div>
+      <div class="amount"><span id="total">0</span> د.ع</div>
+      <div id="countLabel">0 مصروف</div>
+    </div>
+
+    <div class="card" id="budgetCard">
+      <h3 class="card-title">حدّ الميزانية الشهرية</h3>
+      <input class="no-print" id="budgetInput" type="number" placeholder="حدد ميزانية الشهر (مثال: 500000)" min="0" />
+      <div id="budgetStatus" class="budget-status"></div>
+      <div class="bar-bg" id="budgetBarWrap" style="display:none"><div class="bar-fill" id="budgetBarFill"></div></div>
+    </div>
+
+    <div class="card no-print">
+      <form id="expenseForm" novalidate>
+        <input id="title" type="text" placeholder="بماذا أنفقت؟ (مثال: غداء)" />
+        <div class="row">
+          <input id="amount" type="number" placeholder="المبلغ (د.ع)" min="1" />
+          <select id="category">
+            <option value="طعام">طعام</option>
+            <option value="مواصلات">مواصلات</option>
+            <option value="فواتير">فواتير</option>
+            <option value="أخرى">أخرى</option>
+          </select>
+        </div>
+        <input id="date" type="date" />
+        <button id="submitBtn" type="submit">إضافة المصروف</button>
+        <button id="cancelEditBtn" class="cancel-btn" type="button">إلغاء التعديل</button>
+        <div id="msg" class="msg"></div>
+      </form>
+    </div>
+
+    <div class="card no-print">
+      <div class="filter-row">
+        <input id="monthFilter" type="month" />
+        <button id="clearFilterBtn" type="button">عرض الكل</button>
+      </div>
+      <input id="searchInput" type="text" placeholder="بحث عن مصروف بالاسم..." />
+    </div>
+
+    <div class="card no-print">
+      <h3 class="card-title">التقارير والنسخ الاحتياطي</h3>
+      <button id="pdfBtn" class="pdf-btn" type="button">حفظ تقرير PDF على الجهاز</button>
+      <div class="row">
+        <button id="exportBtn" class="export-btn" type="button">تصدير JSON</button>
+        <button id="importBtn" class="import-btn" type="button">استيراد JSON</button>
+      </div>
+      <input id="importFileInput" type="file" accept=".json,application/json" style="display:none" />
+      <button id="clearAllBtn" class="clear-all-btn" type="button">مسح جميع البيانات</button>
+    </div>
+
+    <div class="card" id="breakdownCard" style="display:none">
+      <h3 class="card-title">توزيع المصروف حسب التصنيف</h3>
+      <div id="breakdownList"></div>
+    </div>
+
+    <ul id="expenseList"></ul>
+  </div>
+
+  <script>
+    window.onerror = function (msg, line) {
+      document.body.innerHTML = "<pre style='padding:16px;direction:ltr'>" + msg + " (line " + line + ")</pre>";
+    };
+
+    const KEY_EXP = "exp_v3", KEY_BUD = "bud_v3";
+    const CATS = ["طعام", "مواصلات", "فواتير", "أخرى"];
+    const COLORS = {"طعام":"fill-food","مواصلات":"fill-transport","فواتير":"fill-bills","أخرى":"fill-other"};
+    let memExp = [], memBud = 0, editIdx = -1;
+
+    const $ = (id) => document.getElementById(id);
+    const today = () => new Date().toISOString().slice(0, 10);
+    const showMsg = (t, ok) => { $("msg").textContent = t; $("msg").className = "msg " + (ok ? "ok" : "err"); };
+
+    const loadExp = () => { try { const d = JSON.parse(localStorage.getItem(KEY_EXP) || "[]"); return Array.isArray(d) ? d : memExp; } catch { return memExp; } };
+    const saveExp = (d) => { memExp = d.slice(); try { localStorage.setItem(KEY_EXP, JSON.stringify(d)); } catch {} };
+    const loadBud = () => { try { const n = Number(localStorage.getItem(KEY_BUD)); return n > 0 ? n : memBud; } catch { return memBud; } };
+    const saveBud = (n) => { memBud = n; try { localStorage.setItem(KEY_BUD, String(n)); } catch {} };
+
+    let expenses = loadExp(), budget = loadBud();
+    if (budget > 0) $("budgetInput").value = budget;
+    $("date").value = today();
+
+    function resetForm() { $("expenseForm").reset(); $("date").value = today(); editIdx = -1; $("submitBtn").textContent = "إضافة المصروف"; $("cancelEditBtn").style.display = "none"; }
+
+    function renderBudget() {
+      if (budget <= 0) { $("budgetStatus").style.display = $("budgetBarWrap").style.display = "none"; return; }
+      const m = $("monthFilter").value || today().slice(0, 7);
+      const spent = expenses.filter(e => String(e.date || "").startsWith(m)).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const pct = Math.round((spent / budget) * 100), diff = budget - spent;
+      $("budgetStatus").style.display = $("budgetBarWrap").style.display = "block";
+      $("budgetBarFill").style.width = Math.min(pct, 100) + "%";
+      if (spent > budget) { $("budgetStatus").className = "budget-status status-over"; $("budgetStatus").textContent = `تجاوزت الميزانية بمبلغ ${Math.abs(diff).toLocaleString("en-US")} د.ع (${pct}%)`; $("budgetBarFill").className = "bar-fill fill-over"; }
+      else if (pct >= 80) { $("budgetStatus").className = "budget-status status-warn"; $("budgetStatus").textContent = `اقتربت من الحد — المتبقي ${diff.toLocaleString("en-US")} د.ع (${pct}%)`; $("budgetBarFill").className = "bar-fill fill-warn"; }
+      else { $("budgetStatus").className = "budget-status status-ok"; $("budgetStatus").textContent = `ضمن الميزانية — المتبقي ${diff.toLocaleString("en-US")} د.ع (${pct}%)`; $("budgetBarFill").className = "bar-fill fill-ok"; }
+    }
+
+    function render() {
+      const m = $("monthFilter").value, q = $("searchInput").value.trim().toLowerCase();
+      const sums = {"طعام":0,"مواصلات":0,"فواتير":0,"أخرى":0};
+      let total = 0, count = 0;
+      $("totalLabel").textContent = m ? `مجموع شهر ${m}` : "المجموع الكلي";
+      $("printMeta").textContent = `تقرير المصروفات — ${today()}`;
+      $("expenseList").innerHTML = "";
+
+      expenses.forEach((e, i) => {
+        if (m && !String(e.date || "").startsWith(m)) return;
+        if (q && !String(e.title || "").toLowerCase().includes(q)) return;
+        const amt = Number(e.amount) || 0, cat = CATS.includes(e.category) ? e.category : "أخرى";
+        total += amt; count++; sums[cat] += amt;
+        const li = document.createElement("li"); li.className = "expense-item";
+        li.innerHTML = `<div><div class="item-title">${e.title} — ${amt.toLocaleString("en-US")} د.ع</div><div class="item-meta">${cat} • ${e.date}</div></div>`;
+        const act = document.createElement("div"); act.className = "actions";
+        const eb = document.createElement("button"); eb.type = "button"; eb.className = "edit-btn"; eb.textContent = "تعديل";
+        eb.onclick = () => { $("title").value = e.title; $("amount").value = amt; $("category").value = cat; $("date").value = e.date || today(); editIdx = i; $("submitBtn").textContent = "حفظ التعديل"; $("cancelEditBtn").style.display = "block"; };
+        const db = document.createElement("button"); db.type = "button"; db.className = "delete-btn"; db.textContent = "حذف";
+        db.onclick = () => { expenses.splice(i, 1); saveExp(expenses); if (editIdx === i) resetForm(); render(); showMsg("تم الحذف.", true); };
+        act.append(eb, db); li.append(act); $("expenseList").append(li);
+      });
+
+      if (!count) $("expenseList").innerHTML = '<li class="empty">لا توجد مصروفات مطابقة.</li>';
+      $("total").textContent = total.toLocaleString("en-US");
+      $("countLabel").textContent = `${count} مصروف`;
+
+      if (total > 0) {
+        $("breakdownCard").style.display = "block";
+        $("breakdownList").innerHTML = CATS.map(c => {
+          const pct = Math.round((sums[c] / total) * 100);
+          return `<div class="breakdown-row"><div class="breakdown-head"><span>${c}</span><span>${sums[c].toLocaleString("en-US")} د.ع (${pct}%)</span></div><div class="bar-bg"><div class="bar-fill ${COLORS[c]}" style="width:${pct}%"></div></div></div>`;
+        }).join("");
+      } else $("breakdownCard").style.display = "none";
+      renderBudget();
+    }
+
+    $("expenseForm").onsubmit = (e) => {
+      e.preventDefault();
+      const title = $("title").value.trim(), amount = Number($("amount").value), category = $("category").value, date = $("date").value || today();
+      if (!title) return showMsg("اكتب اسم المصروف.", false);
+      if (!amount || amount <= 0) return showMsg("اكتب مبلغاً أكبر من 0.", false);
+      const rec = { title, amount, category, date };
+      if (editIdx === -1) { expenses.push(rec); showMsg("تمت الإضافة.", true); } else { expenses[editIdx] = rec; showMsg("تم التعديل.", true); }
+      saveExp(expenses); resetForm(); render();
+    };
+
+    $("cancelEditBtn").onclick = resetForm;
+    $("monthFilter").onchange = $("searchInput").oninput = render;
+    $("clearFilterBtn").onclick = () => { $("monthFilter").value = ""; render(); };
+    $("budgetInput").oninput = () => { budget = Math.max(0, Number($("budgetInput").value) || 0); saveBud(budget); renderBudget(); };
+    $("pdfBtn").onclick = () => window.print();
+    $("exportBtn").onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ expenses, budget }, null, 2)], { type: "application/json" }));
+      a.download = `expenses-${today()}.json`; a.click(); URL.revokeObjectURL(a.href); showMsg("تم التصدير.", true);
+    };
+    $("importBtn").onclick = () => $("importFileInput").click();
+    $("importFileInput").onchange = (ev) => {
+      const f = ev.target.files && ev.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try { const d = JSON.parse(r.result); if (!Array.isArray(d.expenses)) return showMsg("ملف غير صالح.", false);
+          expenses = d.expenses; if (Number(d.budget) > 0) { budget = Number(d.budget); $("budgetInput").value = budget; saveBud(budget); }
+          saveExp(expenses); render(); showMsg("تم الاستيراد.", true);
+        } catch { showMsg("تعذّر قراءة الملف.", false); } ev.target.value = "";
+      };
+      r.readAsText(f);
+    };
+    $("clearAllBtn").onclick = () => {
+      if (!confirm("مسح جميع البيانات؟")) return;
+      expenses = []; budget = 0; memExp = []; memBud = 0; $("budgetInput").value = "";
+      try { localStorage.removeItem(KEY_EXP); localStorage.removeItem(KEY_BUD); } catch {}
+      resetForm(); render(); showMsg("تم المسح.", true);
+    };
+    render();
+  </script>
+</body>
+</html>
